@@ -4,6 +4,7 @@ from discord.ext import tasks
 from discord import app_commands
 import asyncio
 import gmail_detector
+import fxtwitter
 
 BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
 TEMP_CHANNEL_ID = int(os.getenv("TEMP_CHANNEL_ID", "0"))
@@ -50,6 +51,9 @@ class DiscordBot(discord.Client):
             )
         else:
             print("指定したチャンネルが見つかりませんでした。")
+
+    async def on_message(self, message: discord.Message):
+        await fxtwitter.on_message(message)
 
     async def check_temperature(self):
         if DISABLE_SWITCHBOT:
