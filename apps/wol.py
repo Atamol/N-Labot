@@ -1,0 +1,120 @@
+
+import re
+import socket
+
+import discord
+from discord import app_commands
+
+
+# Configuration
+MAX_DEVICES = 5
+WOL_BROADCAST = "255.255.255.255"
+WOL_PORT = 9
+
+# Registered devices: normalized name -> MAC address
+_devices: dict[str, str] = {}
+
+
+def _normalize_name(name: str) -> str | None:
+    name = name.strip()
+
+    if not name or len(name) > 32:
+        return None
+
+    return name
+
+
+def _normalize_mac(addr: str) -> str | None:
+    addr = addr.strip().replace("-", ":")
+
+    if not re.fullmatch(
+        r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}",
+        addr,
+    ):
+        return None
+
+    return addr.upper()
+
+
+def _add_device(name: str, addr: str) -> tuple[bool, str]:
+    name = _normalize_name(name)
+
+    if name is None:
+        return False, "Invalid name. Use 1-32 characters."
+
+    mac = _normalize_mac(addr)
+
+    if mac is None:
+        return False, "Invalid MAC address."
+
+    key = name.casefold()
+
+    # Existing entries can always be overwritten.
+    if key not in _devices and len(_devices) >= MAX_DEVICES:
+        return False, f"Device limit reached ({MAX_DEVICES})."
+
+    _devices[key] = mac
+
+    return True, f"Registered `{name}` → `{mac}`"
+
+
+def _send_wol(mac: str) -> None:
+    mac_bytes = bytes.fromhex(mac.replace(":", ""))
+    packet = b"\xff" * 6 + mac_bytes * 16
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.sendto(packet, (WOL_BROADCAST, WOL_PORT))
+
+
+def _wake_device(name: str) -> tuple[bool, str]:
+    name = name.strip()
+
+    if not name:
+        return False, "Device name cannot be empty."
+
+    key = name.casefold()
+    mac = _devices.get(key)
+
+    if mac is None:
+        return False, f"`{name}` is not registered."
+
+    try:
+        _send_wol(mac)
+    except OSError:
+        return False, f"Failed to send WoL packet to `{name}`."
+
+    return True, f"WoL packet sent to `{name}` (`{mac}`)."
+
+
+def register_commands(tree: app_commands.CommandTree) -> None:
+
+    @tree.command(name="add", description="Register a device")
+    @app_commands.describe(
+        name="Device name",
+        addr="MAC address",
+    )
+    async def add(
+        interaction: discord.Interaction,
+        name: str,
+        addr: str,
+    ):
+        _, message = _add_device(name, addr)
+
+        await interaction.response.send_message(
+            message,
+            ephemeral=True,
+        )
+
+    @tree.command(name="wake", description="Wake a registered device")
+    @app_commands.describe(name="Device name")
+    async def wake(
+        interaction: discord.Interaction,
+        name: str,
+    ):
+        _, message = _wake_device(name)
+
+        await interaction.response.send_message(
+            message,
+            ephemeral=True,
+        )
