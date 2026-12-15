@@ -25,15 +25,14 @@ def _normalize_name(name: str) -> str | None:
 
 
 def _normalize_mac(addr: str) -> str | None:
-    addr = addr.strip().replace("-", ":")
+    addr = addr.strip().replace("-", "").replace(":", "")
 
-    if not re.fullmatch(
-        r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}",
-        addr,
-    ):
+    if not re.fullmatch(r"[0-9a-fA-F]{12}", addr):
         return None
 
-    return addr.upper()
+    return ":".join(
+        addr[i:i + 2] for i in range(0, 12, 2)
+    ).upper()
 
 
 def _add_device(name: str, addr: str) -> tuple[bool, str]:
@@ -89,7 +88,7 @@ def _wake_device(name: str) -> tuple[bool, str]:
 
 def register_commands(tree: app_commands.CommandTree) -> None:
 
-    @tree.command(name="add", description="Register a device")
+    @tree.command(name="wol_add", description="Register a device")
     @app_commands.describe(
         name="Device name",
         addr="MAC address",
@@ -106,7 +105,7 @@ def register_commands(tree: app_commands.CommandTree) -> None:
             ephemeral=True,
         )
 
-    @tree.command(name="wake", description="Wake a registered device")
+    @tree.command(name="wol_wake", description="Wake a registered device")
     @app_commands.describe(name="Device name")
     async def wake(
         interaction: discord.Interaction,
