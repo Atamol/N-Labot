@@ -11,3 +11,4 @@ services:
       - .env
     command: python /apps/bot.py
     restart: always
+    network_mode: host

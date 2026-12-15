@@ -5,11 +5,13 @@ from discord import app_commands
 import asyncio
 import gmail_detector
 import fxtwitter
+import wol
 
 BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
 TEMP_CHANNEL_ID = int(os.getenv("TEMP_CHANNEL_ID", "0"))
 GMAIL_CHANNEL_ID = int(os.getenv("GMAIL_CHANNEL_ID", "0"))
 TEST_CHANNEL_ID = int(os.getenv("TEST_CHANNEL_ID", "0"))
+WOL_ROLE_ID = int(os.environ["WOL_ROLE_ID"])
 
 THRESHOLD_TEMP = 5.0
 DISABLE_SWITCHBOT = os.getenv("DISABLE_SWITCHBOT", "0") == "1"
@@ -25,6 +27,7 @@ class DiscordBot(discord.Client):
         super().__init__(*args, **kwargs)
         self.tree = app_commands.CommandTree(self)
         self.gmail_detector_started = False
+        wol.register_commands(self.tree, WOL_ROLE_ID)
 
         if not DISABLE_SWITCHBOT:
             self.check_temperature_task = tasks.loop(minutes=3)(self.check_temperature)
