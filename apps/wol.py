@@ -1,10 +1,11 @@
-
+import logging
 import re
 import socket
 
 import discord
 from discord import app_commands
 
+log = logging.getLogger(__name__)
 
 # Configuration
 MAX_DEVICES = 5
@@ -85,10 +86,29 @@ def _wake_device(name: str) -> tuple[bool, str]:
 
     return True, f"WoL packet sent to `{name}` (`{mac}`)."
 
+async def _handle_command_error(
+    interaction: discord.Interaction,
+    error: app_commands.AppCommandError,
+) -> None:
+    if isinstance(error, app_commands.CheckFailure):
+        message = "You don't have permission to use this command."
+    else:
+        logging.error(
+            "WOL command failed",
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        message = "An error occurred while executing the command."
 
-def register_commands(tree: app_commands.CommandTree) -> None:
+    if interaction.response.is_done():
+        await interaction.followup.send(message, ephemeral=True)
+    else:
+        await interaction.response.send_message(message,ephemeral=True)
+
+
+def register_commands(tree: app_commands.CommandTree, wol_role_id: int) -> None:
 
     @tree.command(name="wol_add", description="Register a device")
+    @app_commands.checks.has_role(wol_role_id)
     @app_commands.describe(
         name="Device name",
         addr="MAC address",
@@ -105,7 +125,15 @@ def register_commands(tree: app_commands.CommandTree) -> None:
             ephemeral=True,
         )
 
+    @add.error
+    async def add_error(
+        interaction: discord.Interaction,
+        error: app_commands.AppCommandError,
+    ):
+        await _handle_command_error(interaction, error)
+
     @tree.command(name="wol_wake", description="Wake a registered device")
+    @app_commands.checks.has_role(wol_role_id)
     @app_commands.describe(name="Device name")
     async def wake(
         interaction: discord.Interaction,
@@ -117,3 +145,10 @@ def register_commands(tree: app_commands.CommandTree) -> None:
             message,
             ephemeral=True,
         )
+
+    @wake.error
+    async def wake_error(
+        interaction: discord.Interaction,
+        error: app_commands.AppCommandError,
+    ):
+        await _handle_command_error(interaction, error)
