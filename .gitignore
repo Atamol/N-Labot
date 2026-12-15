@@ -12,6 +12,7 @@ Thumbs.db
 fonts/
 
 reservations.db
+data/
 
 .env
 last_processed_uid.txt
