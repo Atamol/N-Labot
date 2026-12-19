@@ -10,14 +10,12 @@ from discord import app_commands
 
 log = logging.getLogger(__name__)
 
-# Configuration
 MAX_DEVICES = 5
 WOL_BROADCAST = "255.255.255.255"
 WOL_PORT = 9
 # /data in the container, mounted from ./data by compose
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "wol.json"
 
-# Registered devices: normalized name -> MAC address
 _devices: dict[str, str] = {}
 
 
@@ -84,7 +82,6 @@ def _add_device(name: str, addr: str) -> tuple[bool, str]:
 
     key = name.casefold()
 
-    # Existing entries can always be overwritten.
     if key not in _devices and len(_devices) >= MAX_DEVICES:
         return False, f"Device limit reached ({MAX_DEVICES})."
 

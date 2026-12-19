@@ -26,7 +26,6 @@ CODE_FALLBACK_REGEX = re.compile(r"(?<!\d)(\d{6})(?!\d)")
 
 LAST_PROCESSED_UID = 0
 
-# 直近送信したコードの重複抑止 (30秒以内の同コードはスキップ)
 _LAST_SENT_CODE = None
 _LAST_SENT_AT = 0.0
 _DEDUP_WINDOW = 30.0
@@ -45,7 +44,7 @@ def initialize_last_uid():
         log.exception("initialize_last_uid failed")
 
 def _enable_keepalive(server: IMAPClient):
-    # ルーター，NATの沈黙切断を防ぐ
+    # Routers and NAT drop idle connections silently
     sock = server.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
     for opt, val in (
@@ -77,7 +76,7 @@ def start_gmail_detector(discord_bot: discord.Client, gmail_channel_id: int):
 
 def idle_loop(discord_bot: discord.Client, gmail_channel_id: int):
     target_folder = "[Gmail]/すべてのメール"
-    # NATのアイドル切断を避けるため短めに
+    # NAT drops connections that stay idle for too long
     IDLE_TIMEOUT = 5 * 60
     backoff = 5
     BACKOFF_MAX = 300
@@ -89,10 +88,9 @@ def idle_loop(discord_bot: discord.Client, gmail_channel_id: int):
                 server.select_folder(target_folder)
                 _enable_keepalive(server)
 
-                # 再接続後の取りこぼしを拾う
+                # Mail may have come in while disconnected
                 fetch_latest_and_notify(server, discord_bot, gmail_channel_id)
 
-                # 接続維持できたのでバックオフ解除
                 backoff = 5
 
                 while True:
@@ -103,7 +101,6 @@ def idle_loop(discord_bot: discord.Client, gmail_channel_id: int):
                         server.idle_done()
 
                     if not responses:
-                        # タイムアウト時はNOOPで生存確認して再IDLE
                         server.noop()
                         continue
 
@@ -139,7 +136,7 @@ def fetch_latest_and_notify(server: IMAPClient, discord_bot: discord.Client, gma
     if not matched:
         return
 
-    # 直近1通だけ処理 (古いコードは無効のため)
+    # Only the newest code still works
     uid = matched[-1]
     msg_info = server.fetch(uid, ['BODY[]']).get(uid)
     if not msg_info or (b'BODY[]' not in msg_info):
@@ -176,7 +173,7 @@ async def send_discord_message(discord_bot: discord.Client, channel_id: int, cod
     if channel is None:
         log.warning("Channel %d not found", channel_id)
         return
-    # 重複送信を避けるためリトライしない (失効したらユーザーが再送する)
+    # Retrying could post the code twice. Users can request a new one if it expires
     try:
         await channel.send(f"Bambu Lab Verification Code: **{code}**")
     except Exception:

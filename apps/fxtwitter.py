@@ -25,6 +25,8 @@ LINK = re.compile(
     # \w and case folding are ASCII only in JS. Without this \w takes kanji and s also matches U+017F
     re.IGNORECASE | re.ASCII,
 )
+# nicovideo.gay has no sp host, and serves only /watch/ pages
+NICO = re.compile(r"https?://(?:(?:www|sp)\.)?nicovideo\.jp(?=/watch/)", re.IGNORECASE | re.ASCII)
 SCHEME = re.compile(r"https?://", re.IGNORECASE | re.ASCII)
 URL_STOP = frozenset(_WS + "<>()[]|")
 GLUED = re.compile(rf"[^{_WS}\x00-\x7f]")
@@ -47,17 +49,25 @@ _seen = deque(maxlen=SEEN_MAX)
 _reported = {}
 
 
+def _in_url(text, at):
+    # Archive links hold the original URL, which must stay. JS uses a variable-width lookbehind, which re lacks
+    start = at
+    while start and text[start - 1] not in URL_STOP:
+        start -= 1
+    return SCHEME.search(text, start, at) is not None
+
+
+def _outside_code(text, sub):
+    return "".join(p if i % 2 else sub(p) for i, p in enumerate(CODE.split(text or "")))
+
+
 def fx_links(text):
     changed = False
 
     def turn(m):
         nonlocal changed
         part, at = m.string, m.start()
-        # A link inside another URL, like a tweet's archive, stays. JS uses a variable-width lookbehind, which re lacks
-        start = at
-        while start and part[start - 1] not in URL_STOP:
-            start -= 1
-        if SCHEME.search(part, start, at):
+        if _in_url(part, at):
             return m.group()
         changed = True
         path, query = m.group(1), m.group(2) or ""
@@ -68,13 +78,31 @@ def fx_links(text):
         gap = " " if query and GLUED.match(part, m.end()) else ""
         return f"https://fxtwitter.com{path}{'_' * close}{gap}"
 
-    out = "".join(p if i % 2 else LINK.sub(turn, p) for i, p in enumerate(CODE.split(text or "")))
+    out = _outside_code(text, lambda p: LINK.sub(turn, p))
+    return out if changed else None
+
+
+def nico_links(text):
+    changed = False
+
+    def turn(m):
+        nonlocal changed
+        if _in_url(m.string, m.start()):
+            return m.group()
+        changed = True
+        return "https://www.nicovideo.gay"
+
+    out = _outside_code(text, lambda p: NICO.sub(turn, p))
     return out if changed else None
 
 
 def copy_text(author, text):
-    content = fx_links(text)
-    if content is None:
+    content, changed = text, False
+    for links in (fx_links, nico_links):
+        out = links(content)
+        if out is not None:
+            content, changed = out, True
+    if not changed:
         return None
     sep = "\n" if BLOCK.match(content) else " "
     content = f"{author.mention}:{sep}{content}"
